@@ -27,6 +27,8 @@ pub enum Error {
     IOError(#[from] std::io::Error),
     #[error("Cache error: {0}")]
     CacheError(#[from] CacheError),
+    #[error("Invalid source data: {0}")]
+    InvalidSourceData(String),
     #[error("Invalid target")]
     InvalidTarget,
     #[error("Route operation error: {0}")]

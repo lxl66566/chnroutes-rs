@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 
+use log::warn;
+
 use crate::error::CacheError;
 
 const CACHE_DIR_NAME: &str = env!("CARGO_PKG_NAME");
@@ -151,6 +153,13 @@ impl Cache {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Remove the cache file, logging a warning instead of reporting failure.
+    pub(crate) fn discard(&self) {
+        if let Err(err) = self.remove() {
+            warn!("Failed to remove {} cache: {err}", self.name);
         }
     }
 }
