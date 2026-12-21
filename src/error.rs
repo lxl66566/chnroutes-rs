@@ -1,4 +1,23 @@
+use std::{fmt, sync::Mutex};
+
 use thiserror::Error;
+
+static HANDLE_INIT_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+/// Record and log the cause of a handle initialization failure.
+pub(crate) fn handle_init_error(cause: impl fmt::Display) -> RouteOpError {
+    let cause = cause.to_string();
+    log::error!("Failed to initialize route handle: {cause}");
+    if let Ok(mut slot) = HANDLE_INIT_ERROR.lock() {
+        *slot = Some(cause);
+    }
+    RouteOpError::HandleInitError
+}
+
+/// Return the cause of the most recent [`RouteOpError::HandleInitError`].
+pub fn last_handle_init_error() -> Option<String> {
+    HANDLE_INIT_ERROR.lock().ok().and_then(|slot| slot.clone())
+}
 
 #[derive(Error, Debug)]
 pub enum Error {
@@ -27,6 +46,7 @@ pub enum RouteOpError {
     OpError(#[from] std::io::Error),
     #[error("cannot find system default gateway")]
     NoGatewayError,
+    /// Handle creation failed; see [`last_handle_init_error`] for the cause.
     #[error("cannot create handle")]
     HandleInitError,
     #[error("failed to apply {failed} route(s)")]
