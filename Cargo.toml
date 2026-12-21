@@ -40,6 +40,10 @@ zstd              = "0.13"
 [build-dependencies]
 zstd = "0.13"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+netlink-packet-route = "0.19"
+rtnetlink            = "0.14"
+
 [features]
 default = ["bin"]
 bin     = ["clap", "pretty_env_logger"]

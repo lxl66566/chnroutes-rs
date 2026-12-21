@@ -77,12 +77,84 @@ async fn resolve_gateways(
     Ok((v4, v6))
 }
 
+/// Dedicated rtnetlink connection for deleting routes.
+///
+/// `net-route`'s `delete` dumps the whole route table before deleting, and
+/// concurrent netlink dumps on one socket are rejected with `EBUSY` by the
+/// kernel. Direct `RTM_DELROUTE` requests avoid both the dump and the conflict.
+#[cfg(target_os = "linux")]
+struct LinuxRouteDeleter {
+    handle: rtnetlink::Handle,
+    connection: tokio::task::JoinHandle<()>,
+}
+
+#[cfg(target_os = "linux")]
+impl LinuxRouteDeleter {
+    fn new() -> Result<Self> {
+        let (connection, handle, _messages) =
+            rtnetlink::new_connection().map_err(|_| RouteOpError::HandleInitError)?;
+        Ok(Self {
+            handle,
+            connection: tokio::spawn(connection),
+        })
+    }
+
+    async fn delete(&self, route: &IpNet, ifindex: u32) -> Result<()> {
+        use netlink_packet_route::{
+            AddressFamily,
+            route::{
+                RouteAddress, RouteAttribute, RouteHeader, RouteMessage, RouteProtocol, RouteScope,
+                RouteType,
+            },
+        };
+
+        let mut msg = RouteMessage::default();
+        msg.header.destination_prefix_length = route.prefix_len();
+        msg.header.table = RouteHeader::RT_TABLE_MAIN;
+        msg.header.protocol = RouteProtocol::Static;
+        msg.header.scope = RouteScope::NoWhere;
+        msg.header.kind = RouteType::Unspec;
+        match route {
+            IpNet::V4(net) => {
+                msg.header.address_family = AddressFamily::Inet;
+                msg.attributes
+                    .push(RouteAttribute::Destination(RouteAddress::Inet(net.addr())));
+            },
+            IpNet::V6(net) => {
+                msg.header.address_family = AddressFamily::Inet6;
+                msg.attributes
+                    .push(RouteAttribute::Destination(RouteAddress::Inet6(net.addr())));
+            },
+        }
+        msg.attributes.push(RouteAttribute::Oif(ifindex));
+
+        self.handle
+            .route()
+            .del(msg)
+            .execute()
+            .await
+            .map_err(|err| match err {
+                rtnetlink::Error::NetlinkError(err) => classify_delete_error(err.to_io()),
+                other => classify_delete_error(std::io::Error::other(other)),
+            })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for LinuxRouteDeleter {
+    fn drop(&mut self) {
+        self.connection.abort();
+    }
+}
+
 /// Shared context for route table operations: the OS handle, the default
 /// interface index, and the default gateways (unresolved for deletions).
 pub struct RouteContext<'a> {
     handle: &'a Handle,
     ifindex: u32,
     gateways: (Option<Ipv4Addr>, Option<Ipv6Addr>),
+    #[cfg(target_os = "linux")]
+    linux_deleter: std::sync::OnceLock<std::result::Result<LinuxRouteDeleter, ()>>,
 }
 
 impl RouteContext<'_> {
@@ -93,6 +165,8 @@ impl RouteContext<'_> {
             handle,
             ifindex,
             gateways: resolve_gateways(handle, ifindex).await?,
+            #[cfg(target_os = "linux")]
+            linux_deleter: std::sync::OnceLock::new(),
         })
     }
 
@@ -102,6 +176,8 @@ impl RouteContext<'_> {
             handle,
             ifindex: default_interface_index()?,
             gateways: (None, None),
+            #[cfg(target_os = "linux")]
+            linux_deleter: std::sync::OnceLock::new(),
         })
     }
 
@@ -139,11 +215,25 @@ impl RouteContext<'_> {
 
     /// Delete route entry from routing table.
     pub async fn delete(&self, route: &IpNet) -> Result<()> {
-        let route_item = &Route::new(route.addr(), route.prefix_len()).with_ifindex(self.ifindex);
-        self.handle
-            .delete(route_item)
-            .await
-            .map_err(classify_delete_error)
+        #[cfg(target_os = "linux")]
+        let result = {
+            let deleter = self
+                .linux_deleter
+                .get_or_init(|| LinuxRouteDeleter::new().map_err(|_| ()))
+                .as_ref()
+                .map_err(|()| RouteOpError::HandleInitError)?;
+            deleter.delete(route, self.ifindex).await
+        };
+        #[cfg(not(target_os = "linux"))]
+        let result = {
+            let route_item =
+                Route::new(route.addr(), route.prefix_len()).with_ifindex(self.ifindex);
+            self.handle
+                .delete(&route_item)
+                .await
+                .map_err(classify_delete_error)
+        };
+        result
     }
 }
 
