@@ -40,8 +40,8 @@ futures-util = "0.3"
 ipnet        = "2.12"
 log          = "0.4"
 net-route    = "0.4"
-netdev       = "0.48"
-reqwest      = { version = "0.13" }
+reqwest      = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls       = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 spdlog-rs    = { version = "0.6", features = ["flexible-string", "log"], optional = true }
 thiserror    = "2"
 tokio        = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
