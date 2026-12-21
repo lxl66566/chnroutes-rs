@@ -30,5 +30,7 @@ jobs:
         run: cargo fmt --all --check
       - name: cargo clippy
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - name: cargo check without default features
+        run: cargo check --no-default-features --locked
       - name: cargo test
         run: cargo nextest run --all-features --locked --no-tests pass && cargo test --all-features --locked --doc
