@@ -1,14 +1,16 @@
 use chnroutes::{Result, Source, Target};
 
-#[allow(unused)]
+/// Export the Linux scripts for the APNIC source and print their size.
+///
+/// This example only reads the source data; it does not touch the routing table.
 #[tokio::main]
 async fn main() -> Result<()> {
-    /// Get the CN IPs from APNIC
-    let cn_ip_results: Vec<ipnet::IpNet> = chnroutes::source::apnic::fetch_ip_data().await?;
-    /// Get the user script
-    let user_script: Result<(String, Option<String>)> =
-        Target::Linux.export_str(&Source::Apnic).await;
-    /// Apply rules to system route table
-    chnroutes::up(&Source::default()).await?;
+    let source = Source::default();
+    let (up, down) = Target::Linux.export_str(&source).await?;
+    println!("up script: {} lines", up.lines().count());
+    println!(
+        "down script: {} lines",
+        down.map_or(0, |script| script.lines().count())
+    );
     Ok(())
 }

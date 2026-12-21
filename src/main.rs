@@ -5,7 +5,7 @@ use clap::Parser;
 use log::LevelFilter;
 
 #[inline]
-pub fn log_init() {
+fn log_init() {
     #[cfg(not(debug_assertions))]
     log_init_with_default_level(LevelFilter::Info);
     #[cfg(debug_assertions)]
@@ -13,7 +13,7 @@ pub fn log_init() {
 }
 
 #[inline]
-pub fn log_init_with_default_level(level: LevelFilter) {
+fn log_init_with_default_level(level: LevelFilter) {
     let mut filter = env_filter::Builder::new();
     filter.filter_level(level);
     filter.filter_module("reqwest", LevelFilter::Info);
@@ -29,16 +29,16 @@ pub fn log_init_with_default_level(level: LevelFilter) {
 
 #[derive(Parser, Clone, Debug)]
 #[command(author, version, about, long_about = None)]
-pub struct Cli {
+struct Cli {
     #[command(subcommand)]
-    pub subcommand: Subcommand,
+    subcommand: Subcommand,
     /// Source to generate ip rules
-    #[arg(short, long, value_enum, default_value_t = Source::Apnic)]
+    #[arg(short, long, value_enum, default_value_t = Source::Apnic, global = true)]
     source: Source,
 }
 
 #[derive(Debug, clap::Subcommand, Clone)]
-pub enum Subcommand {
+enum Subcommand {
     /// Export up and down scripts for windows, mac, linux, android, openvpn
     Export(ExportArgs),
     /// Write IP rules to system route table
@@ -48,7 +48,7 @@ pub enum Subcommand {
 }
 
 #[derive(Debug, clap::Args, Clone)]
-pub struct ExportArgs {
+struct ExportArgs {
     /// The platform of script you want to export
     #[arg(short, long, value_enum)]
     platform: Target,
@@ -58,13 +58,18 @@ pub struct ExportArgs {
 }
 
 #[tokio::main]
-async fn main() -> chnroutes::Result<()> {
+async fn main() {
     log_init();
     let cli = Cli::parse();
+    if let Err(err) = run(cli).await {
+        eprintln!("{err}");
+        std::process::exit(1);
+    }
+}
+
+async fn run(cli: Cli) -> chnroutes::Result<()> {
     match cli.subcommand {
-        Subcommand::Export(args) => {
-            args.platform.export_file(&cli.source, &args.output).await?;
-        },
+        Subcommand::Export(args) => args.platform.export_file(&cli.source, &args.output).await?,
         Subcommand::Up => chnroutes::up(&cli.source).await?,
         Subcommand::Down => chnroutes::down(&cli.source).await?,
     }
