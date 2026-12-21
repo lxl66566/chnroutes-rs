@@ -14,12 +14,17 @@ pub fn log_init() {
 
 #[inline]
 pub fn log_init_with_default_level(level: LevelFilter) {
-    _ = pretty_env_logger::formatted_builder()
-        .filter_level(level)
-        .format_timestamp_secs()
-        .filter_module("reqwest", LevelFilter::Info)
-        .parse_default_env()
-        .try_init();
+    let mut filter = env_filter::Builder::new();
+    filter.filter_level(level);
+    filter.filter_module("reqwest", LevelFilter::Info);
+    if let Ok(rust_log) = std::env::var("RUST_LOG") {
+        filter.parse(&rust_log);
+    }
+
+    _ = spdlog::init_log_crate_proxy();
+    spdlog::log_crate_proxy().set_filter(Some(filter.build()));
+    spdlog::default_logger().set_level_filter(spdlog::LevelFilter::All);
+    log::set_max_level(LevelFilter::Trace);
 }
 
 #[derive(Parser, Clone, Debug)]

@@ -100,7 +100,7 @@ impl LinuxRouteDeleter {
     }
 
     async fn delete(&self, route: &IpNet, ifindex: u32) -> Result<()> {
-        use netlink_packet_route::{
+        use rtnetlink::packet_route::{
             AddressFamily,
             route::{
                 RouteAddress, RouteAttribute, RouteHeader, RouteMessage, RouteProtocol, RouteScope,
